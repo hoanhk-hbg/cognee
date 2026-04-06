@@ -1,7 +1,50 @@
 services:
+  # FalkorDB - Hybrid Vector & Graph Store (Community-maintained adapter)
+  # https://github.com/topoteretes/cognee-community/tree/main/packages/hybrid/falkordb
+  falkordb:
+    image: falkordb/falkordb:latest
+    container_name: falkordb
+    restart: always
+    networks:
+      - cognee-network
+    ports:
+      - "6379:6379"
+      - "3000:3000"
+    volumes:
+      - falkordb_data:/var/lib/falkordb/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      - FALKORDB_ARGS=THREAD_COUNT 8 CACHE_SIZE 50 TIMEOUT_MAX 60000 TIMEOUT_DEFAULT 30000 QUERY_MEM_CAPACITY 104857600
+
+  # PostgreSQL - Relational Database
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: postgres
+    restart: always
+    networks:
+      - cognee-network
+    environment:
+      POSTGRES_USER: cognee
+      POSTGRES_PASSWORD: cognee
+      POSTGRES_DB: cognee
+    ports:
+      - 5432:5432
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cognee"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   cognee:
     container_name: cognee
     restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      falkordb:
+        condition: service_started
     networks:
       - cognee-network
     build:
@@ -19,18 +62,28 @@ services:
       - LOG_LEVEL=INFO
       # CAUTION: Default '*' allows all origins. Override with specific domains in production.
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-*}
+      # Relational Database (PostgreSQL)
+      - DB_PROVIDER=${DB_PROVIDER:-postgres}
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_NAME=${DB_NAME:-cognee}
+      - DB_USERNAME=${DB_USERNAME:-cognee}
+      - DB_PASSWORD=${DB_PASSWORD:-cognee}
+      # Vector Store (FalkorDB) - Community adapter https://github.com/topoteretes/cognee-community
+      - VECTOR_DB_PROVIDER=${VECTOR_DB_PROVIDER:-falkor}
+      - VECTOR_DB_URL=${VECTOR_DB_URL:-falkordb}
+      - VECTOR_DB_PORT=${VECTOR_DB_PORT:-6379}
+      - VECTOR_DB_KEY=${VECTOR_DB_KEY:-}
+      # Graph Store (FalkorDB) - Community adapter https://github.com/topoteretes/cognee-community
+      - GRAPH_DATABASE_PROVIDER=${GRAPH_DATABASE_PROVIDER:-falkor}
+      - GRAPH_DATABASE_URL=${GRAPH_DATABASE_URL:-falkordb}
+      - GRAPH_DATABASE_PORT=${GRAPH_DATABASE_PORT:-6379}
     extra_hosts:
       # Allows the container to reach your local machine using "host.docker.internal" instead of "localhost"
       - "host.docker.internal:host-gateway"
     ports:
       - 8000:8000
       - 5678:5678 # Debugger port
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
     deploy:
       resources:
         limits:
@@ -62,7 +115,7 @@ services:
       - DB_PROVIDER=${DB_PROVIDER:-sqlite}
       - DB_HOST=${DB_HOST:-host.docker.internal}
       - DB_PORT=${DB_PORT:-5432}
-      - DB_NAME=${DB_NAME:-cognee_db}
+      - DB_NAME=${DB_NAME:-cognee}
       - DB_USERNAME=${DB_USERNAME:-cognee}
       - DB_PASSWORD=${DB_PASSWORD:-cognee}
       # MCP specific configuration
@@ -87,7 +140,7 @@ services:
     environment:
       - NEXT_PUBLIC_BACKEND_API_URL=${NEXT_PUBLIC_BACKEND_API_URL:-http://localhost:8000}
     profiles:
-        - ui
+      - ui
     build:
       context: ./cognee-frontend
       dockerfile: Dockerfile
@@ -95,90 +148,15 @@ services:
       - ./cognee-frontend/src:/app/src
       - ./cognee-frontend/public:/app/public
     ports:
-      - 3000:3000
+      - 3001:3001
       # - 9229:9229 # Debugging
     networks:
       - cognee-network
-
-  neo4j:
-    image: neo4j:5.26  # Pinned to 5.x; compatible with neo4j Python driver >=5.28,<6
-    container_name: neo4j
-    restart: always
-    profiles:
-      - neo4j
-    ports:
-      - 7474:7474
-      - 7687:7687
-    environment:
-      - NEO4J_AUTH=neo4j/pleaseletmein
-      - NEO4J_PLUGINS=["apoc", "graph-data-science"]
-    networks:
-      - cognee-network
-
-  chromadb:
-    image: chromadb/chroma:0.6.3
-    container_name: chromadb
-    restart: always
-    profiles:
-      - chromadb
-    environment:
-      - IS_PERSISTENT=TRUE
-      - CHROMA_SERVER_AUTH_CREDENTIALS=${VECTOR_DB_KEY}
-      - CHROMA_SERVER_AUTH_CREDENTIALS_PROVIDER=chromadb.auth.token.TokenConfigServerAuthCredentialsProvider
-      - CHROMA_SERVER_AUTH_TOKEN_TRANSPORT_HEADER=AUTHORIZATION
-      - CHROMA_SERVER_AUTH_PROVIDER=chromadb.auth.token.TokenAuthServerProvider
-    volumes:
-      - .chromadb_data/:/chroma/chroma/
-    networks:
-      - cognee-network
-    ports:
-      - "3002:8000"
-
-  postgres:
-    image: pgvector/pgvector:pg17
-    container_name: postgres
-    restart: always
-    profiles:
-      - postgres
-    environment:
-      POSTGRES_USER: cognee
-      POSTGRES_PASSWORD: cognee
-      POSTGRES_DB: cognee_db
-      # - postgres_data:/var/lib/postgresql/data
-    ports:
-      - 5432:5432
-    networks:
-      - cognee-network
-
-  redis:
-    image: redis:7-alpine
-    container_name: redis
-    profiles:
-      - redis
-    ports:
-      - "6379:6379"
-    networks:
-      - cognee-network
-    volumes:
-      - redis_data:/data
-    command: [ "redis-server", "--appendonly", "yes" ]
-
-
-  redisinsight:
-    image: redislabs/redisinsight:latest
-    container_name: redisinsight
-    restart: always
-    ports:
-      - "5540:5540"
-    networks:
-      - cognee-network
-
 
 networks:
   cognee-network:
     name: cognee-network
 
 volumes:
-  chromadb_data:
+  falkordb_data:
   postgres_data:
-  redis_data:

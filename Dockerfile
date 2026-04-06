@@ -39,13 +39,22 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY ./cognee /app/cognee
 COPY ./distributed /app/distributed
 RUN --mount=type=cache,target=/root/.cache/uv \
-uv sync --extra debug --extra api --extra postgres --extra neo4j --extra llama-index --extra ollama --extra mistral --extra groq --extra anthropic --extra chromadb --frozen --no-dev --no-editable
+    uv sync --extra debug --extra api --extra postgres --extra neo4j --extra llama-index --extra ollama --extra mistral --extra groq --extra anthropic --extra chromadb --frozen --no-dev --no-editable
+
+# Install FalkorDB community adapter (hybrid vector + graph store)
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install cognee-community-hybrid-adapter-falkor
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install google-cloud-aiplatform
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install jsonref
 
 FROM python:3.12-slim-bookworm
 
 RUN apt-get update && apt-get install -y \
     libpq5 \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

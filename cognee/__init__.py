@@ -45,3 +45,13 @@ from cognee.modules.observability.trace_context import (
     get_all_traces,
     clear_traces,
 )
+
+# Auto-register FalkorDB community adapter if available
+try:
+    from cognee_community_hybrid_adapter_falkor import register
+    register()
+    logger.debug("FalkorDB community adapter registered")
+except ImportError:
+    logger.debug("FalkorDB community adapter not installed")
+except Exception as e:
+    logger.debug(f"FalkorDB adapter: {e}")

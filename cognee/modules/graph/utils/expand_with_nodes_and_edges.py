@@ -36,7 +36,7 @@ def _process_ontology_nodes(
 ) -> None:
     """Process and store ontology nodes"""
     for ontology_node in ontology_nodes:
-        ont_node_id = generate_node_id(ontology_node.name)
+        ont_node_id = generate_node_id(f"type:{ontology_node.name}") if ontology_node.category == "classes" else generate_node_id(f"entity:{ontology_node.name}")
         ont_node_name = generate_node_name(ontology_node.name)
 
         if ontology_node.category == "classes":
@@ -100,7 +100,7 @@ def _create_type_node(
     ontology_relationships: list,
 ) -> EntityType:
     """Create or retrieve a type node with ontology validation"""
-    node_id = generate_node_id(node_type)
+    node_id = generate_node_id(f"type:{node_type}")
     node_name = generate_node_name(node_type)
     type_node_key = _create_node_key(node_id, "type")
 
@@ -118,7 +118,7 @@ def _create_type_node(
 
     if ontology_validated:
         old_key = type_node_key
-        node_id = generate_node_id(closest_class.name)
+        node_id = generate_node_id(f"type:{closest_class.name}")
         type_node_key = _create_node_key(node_id, "type")
         new_node_name = generate_node_name(closest_class.name)
 
@@ -158,7 +158,7 @@ def _create_entity_node(
     ontology_relationships: list,
 ) -> Entity:
     """Create or retrieve an entity node with ontology validation"""
-    generated_node_id = generate_node_id(node_id)
+    generated_node_id = generate_node_id(f"entity:{node_id}")
     generated_node_name = generate_node_name(node_name)
     entity_node_key = _create_node_key(generated_node_id, "entity")
 
@@ -176,7 +176,7 @@ def _create_entity_node(
 
     if ontology_validated:
         old_key = entity_node_key
-        generated_node_id = generate_node_id(start_ent_ont.name)
+        generated_node_id = generate_node_id(f"entity:{start_ent_ont.name}")
         entity_node_key = _create_node_key(generated_node_id, "entity")
         new_node_name = generate_node_name(start_ent_ont.name)
 
@@ -271,12 +271,12 @@ def _process_graph_edges(
 ) -> None:
     """Process edges in a knowledge graph"""
     for edge in graph.edges:
-        # Normalize before lookup so case differences don't cause misses
-        source_id = name_mapping.get(generate_node_name(edge.source_node_id), edge.source_node_id)
-        target_id = name_mapping.get(generate_node_name(edge.target_node_id), edge.target_node_id)
+        # Apply name mapping if exists
+        source_id = name_mapping.get(edge.source_node_id, edge.source_node_id)
+        target_id = name_mapping.get(edge.target_node_id, edge.target_node_id)
 
-        source_node_id = generate_node_id(source_id)
-        target_node_id = generate_node_id(target_id)
+        source_node_id = generate_node_id(f"entity:{source_id}")
+        target_node_id = generate_node_id(f"entity:{target_id}")
         relationship_name = generate_edge_name(edge.relationship_name)
         edge_key = _create_edge_key(source_node_id, target_node_id, relationship_name)
 
@@ -295,24 +295,6 @@ def _process_graph_edges(
                 )
             )
             existing_edges_map[edge_key] = True
-
-
-def _resolve_node(node_id: str, all_nodes: dict, key_mapping: dict):
-    entity_key = key_mapping.get(f"{node_id}_entity", f"{node_id}_entity")
-    type_key = key_mapping.get(f"{node_id}_type", f"{node_id}_type")
-    return all_nodes.get(entity_key) or all_nodes.get(type_key)
-
-
-def _populate_node_relations(all_nodes: dict, relationships: list, key_mapping: dict) -> None:
-    """Attach edges to nodes via .relations for downstream traversal and persistence."""
-    for src_id, tgt_id, rel_name, _ in relationships:
-        src_node = _resolve_node(src_id, all_nodes, key_mapping)
-        tgt_node = _resolve_node(tgt_id, all_nodes, key_mapping)
-
-        if src_node is None or tgt_node is None:
-            continue
-
-        src_node.relations.append((Edge(relationship_type=rel_name), tgt_node))
 
 
 def expand_with_nodes_and_edges(
@@ -399,10 +381,8 @@ def expand_with_nodes_and_edges(
         # Then process edges
         _process_graph_edges(graph, name_mapping, existing_edges_map, relationships)
 
-    all_nodes = {**added_nodes_map, **added_ontology_nodes_map}
-    all_relationships = relationships + ontology_relationships
-    _populate_node_relations(all_nodes, all_relationships, key_mapping)
+    # Return combined results
+    graph_nodes = data_chunks + list(added_ontology_nodes_map.values())
+    graph_edges = relationships + ontology_relationships
 
-    entity_nodes = list(added_nodes_map.values()) + list(added_ontology_nodes_map.values())
-
-    return data_chunks, entity_nodes
+    return graph_nodes, graph_edges
